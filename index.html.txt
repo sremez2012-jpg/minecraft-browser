@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Minecraft V2</title>
+<style>
+body { margin:0; overflow:hidden; background:black; }
+#ui {
+  position: fixed;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+}
+.slot {
+  width: 50px;
+  height: 50px;
+  margin: 5px;
+  border: 2px solid white;
+}
+.selected { border: 3px solid yellow; }
+</style>
+</head>
+<body>
+
+<div id="ui"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+let scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87CEEB);
+
+let camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 1000);
+let renderer = new THREE.WebGLRenderer();
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// свет
+let light = new THREE.DirectionalLight(0xffffff, 1);
+light.position.set(10,50,10);
+scene.add(light);
+
+// блоки
+let materials = {
+  grass: new THREE.MeshLambertMaterial({color:0x22aa22}),
+  dirt: new THREE.MeshLambertMaterial({color:0x8B4513}),
+  stone: new THREE.MeshLambertMaterial({color:0x888888})
+};
+
+let world = {};
+
+// генерация мира
+function height(x,z){
+  return Math.floor(Math.sin(x*0.2)+Math.cos(z*0.2)*2+6);
+}
+
+function generate(){
+  for(let x=-30;x<30;x++){
+    for(let z=-30;z<30;z++){
+      let h = height(x,z);
+
+      for(let y=0;y<h;y++){
+        let type = "stone";
+        if(y==h-1) type="grass";
+        else if(y>h-3) type="dirt";
+
+        let cube = new THREE.Mesh(new THREE.BoxGeometry(), materials[type]);
+        cube.position.set(x,y,z);
+        scene.add(cube);
+
+        world[`${x},${y},${z}`] = cube;
+      }
+    }
+  }
+}
+generate();
+
+// игрок
+camera.position.set(0,10,10);
+let velY = 0;
+let onGround = false;
+
+// управление
+let keys = {};
+document.addEventListener("keydown", e=>keys[e.key]=true);
+document.addEventListener("keyup", e=>keys[e.key]=false);
+
+// FPS мышь
+document.body.onclick = ()=>document.body.requestPointerLock();
+
+document.addEventListener("mousemove", e=>{
+  if(document.pointerLockElement===document.body){
+    camera.rotation.y -= e.movementX * 0.002;
+    camera.rotation.x -= e.movementY * 0.002;
+  }
+});
+
+// инвентарь
+let inventory = ["grass","dirt","stone"];
+let selected = 0;
+let ui = document.getElementById("ui");
+
+inventory.forEach((item,i)=>{
+  let div = document.createElement("div");
+  div.className="slot";
+  if(i===0) div.classList.add("selected");
+  ui.appendChild(div);
+});
+
+document.addEventListener("keydown", e=>{
+  if(e.key>="1" && e.key<="3"){
+    selected = parseInt(e.key)-1;
+    document.querySelectorAll(".slot").forEach((s,i)=>{
+      s.classList.toggle("selected", i===selected);
+    });
+  }
+});
+
+// луч
+let raycaster = new THREE.Raycaster();
+let mouse = new THREE.Vector2(0,0);
+
+// ломать
+document.addEventListener("click", ()=>{
+  raycaster.setFromCamera(mouse,camera);
+  let hit = raycaster.intersectObjects(scene.children);
+
+  if(hit.length){
+    scene.remove(hit[0].object);
+  }
+});
+
+// ставить
+document.addEventListener("contextmenu", e=>{
+  e.preventDefault();
+
+  raycaster.setFromCamera(mouse,camera);
+  let hit = raycaster.intersectObjects(scene.children);
+
+  if(hit.length){
+    let p = hit[0].point.clone().add(hit[0].face.normal);
+    let cube = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      materials[inventory[selected]]
+    );
+
+    cube.position.set(
+      Math.round(p.x),
+      Math.round(p.y),
+      Math.round(p.z)
+    );
+
+    scene.add(cube);
+  }
+});
+
+// движение + гравитация
+function update(){
+  let speed = 0.2;
+
+  let forward = new THREE.Vector3();
+  camera.getWorldDirection(forward);
+  forward.y = 0;
+  forward.normalize();
+
+  let right = new THREE.Vector3();
+  right.crossVectors(forward, new THREE.Vector3(0,1,0));
+
+  if(keys["w"]) camera.position.add(forward.clone().multiplyScalar(speed));
+  if(keys["s"]) camera.position.add(forward.clone().multiplyScalar(-speed));
+  if(keys["a"]) camera.position.add(right.clone().multiplyScalar(-speed));
+  if(keys["d"]) camera.position.add(right.clone().multiplyScalar(speed));
+
+  velY -= 0.01;
+  camera.position.y += velY;
+
+  if(camera.position.y < 6){
+    camera.position.y = 6;
+    velY = 0;
+    onGround = true;
+  }
+
+  if(keys[" "] && onGround){
+    velY = 0.25;
+    onGround = false;
+  }
+}
+
+// цикл
+function animate(){
+  requestAnimationFrame(animate);
+  update();
+  renderer.render(scene,camera);
+}
+animate();
+</script>
+
+</body>
+</html>
